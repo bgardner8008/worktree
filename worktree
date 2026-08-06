@@ -233,14 +233,20 @@ usage() {
     echo ""
     echo "Commands:"
     echo "  create <branch-name> <short-name>  Create worktrees for branch with short directory name"
+    echo "                                      (branch-name may also be a tag; checks out detached)"
     echo "  remove <branch-name> [--force]     Remove worktrees and worktree base directory"
     echo "  list                               List existing worktree directories"
+    echo "  switch <pr-number>                 Print path to the worktree for a GitHub PR (creating it if needed)"
     echo ""
     echo "Examples:"
     echo "  $0 create MM-63556-compliance-export-download compliance-export"
     echo "  $0 remove MM-63556-compliance-export-download"
     echo "  $0 remove MM-63556-compliance-export-download --force"
     echo "  $0 list"
+    echo "  $0 switch 12345"
+    echo ""
+    echo "'switch' requires the gh CLI and prints the worktree's base directory on stdout,"
+    echo "so it's meant to be used via a shell function that cd's for you (see worktree-completion.bash)."
     echo ""
     echo "Create will make:"
     echo "  - $BASENAME-compliance-export/"
@@ -267,9 +273,9 @@ SERVER_PORT="8065"    # Default server port
 METRICS_PORT="8067"  # Default metrics port
 
 # Validate command
-if [ "$COMMAND" != "create" ] && [ "$COMMAND" != "remove" ] && [ "$COMMAND" != "list" ]; then
+if [ "$COMMAND" != "create" ] && [ "$COMMAND" != "remove" ] && [ "$COMMAND" != "list" ] && [ "$COMMAND" != "switch" ]; then
     print_error "Invalid command: $COMMAND"
-    print_error "Valid commands: create, remove, list"
+    print_error "Valid commands: create, remove, list, switch"
     usage
 fi
 
@@ -277,6 +283,7 @@ fi
 FORCE_MODE=false
 BRANCH_NAME=""
 SHORT_NAME=""
+PR_NUMBER=""
 
 if [ "$COMMAND" = "create" ]; then
     # Create command needs: create <branch-name> <short-name>
@@ -308,6 +315,14 @@ elif [ "$COMMAND" = "list" ]; then
         print_error "List command takes no arguments"
         usage
     fi
+elif [ "$COMMAND" = "switch" ]; then
+    # Switch command: switch <pr-number>
+    if [ $# -ne 2 ]; then
+        print_error "Switch command requires a PR number"
+        print_error "Usage: $0 switch <pr-number>"
+        usage
+    fi
+    PR_NUMBER="$2"
 fi
 
 # Validate names for create/remove commands
@@ -323,6 +338,11 @@ if [ "$COMMAND" = "create" ]; then
 elif [ "$COMMAND" = "remove" ]; then
     if [[ ! "$BRANCH_NAME" =~ ^[a-zA-Z0-9_/.-]+$ ]]; then
         print_error "Invalid branch name. Use only letters, numbers, hyphens, periods, underscores, and slashes."
+        exit 1
+    fi
+elif [ "$COMMAND" = "switch" ]; then
+    if [[ ! "$PR_NUMBER" =~ ^[0-9]+$ ]]; then
+        print_error "Invalid PR number. Use digits only."
         exit 1
     fi
 fi
@@ -344,7 +364,14 @@ list_worktrees() {
                 if [ -n "$branch_info" ]; then
                     echo "  - $short_name (branch: $branch_info)"
                 else
-                    echo "  - $short_name (branch: unknown)"
+                    # Detached HEAD — try tag name first, fall back to commit hash
+                    local tag_info=$(cd "$dir/$SERVER_DIR_NAME" 2>/dev/null && git describe --exact-match 2>/dev/null) || true
+                    if [ -n "$tag_info" ]; then
+                        echo "  - $short_name (tag: $tag_info)"
+                    else
+                        local commit=$(cd "$dir/$SERVER_DIR_NAME" 2>/dev/null && git rev-parse --short HEAD 2>/dev/null)
+                        echo "  - $short_name (detached HEAD: ${commit:-unknown})"
+                    fi
                 fi
             else
                 echo "  - $short_name (invalid - no $SERVER_DIR_NAME directory)"
@@ -358,6 +385,29 @@ list_worktrees() {
     fi
 }
 
+# Function to find the base directory of an existing worktree checked out on a given
+# branch (or, for detached-HEAD worktrees, a tag with that name). Prints the base dir
+# and returns 0 if found, otherwise prints nothing and returns 1.
+find_worktree_base_dir_for_branch() {
+    local branch_name="$1"
+    local parent_dir=$(dirname "$CURRENT_DIR")
+
+    for dir in "$parent_dir"/$BASENAME-*; do
+        if [ -d "$dir/$SERVER_DIR_NAME" ]; then
+            local current_branch=$(cd "$dir/$SERVER_DIR_NAME" 2>/dev/null && git branch --show-current 2>/dev/null)
+            if [ -z "$current_branch" ]; then
+                # Detached HEAD — check if the tag at HEAD matches
+                current_branch=$(cd "$dir/$SERVER_DIR_NAME" 2>/dev/null && git describe --exact-match 2>/dev/null) || true
+            fi
+            if [ "$current_branch" = "$branch_name" ]; then
+                printf "%s" "$dir"
+                return 0
+            fi
+        fi
+    done
+    return 1
+}
+
 # Function to remove worktrees and base directory
 remove_worktree() {
     local branch_name="$1"
@@ -366,27 +416,21 @@ remove_worktree() {
     local base_dir=""
     local server_worktree=""
     local enterprise_worktree=""
-    
+
     print_status "Searching for worktrees with branch: $branch_name"
 
     # Find the base directory that contains this branch
     local found=false
     local match_type=""
 
-    # First, try to match by git branch name
-    for dir in "$parent_dir"/$BASENAME-*; do
-        if [ -d "$dir/$SERVER_DIR_NAME" ]; then
-            local current_branch=$(cd "$dir/$SERVER_DIR_NAME" 2>/dev/null && git branch --show-current 2>/dev/null)
-            if [ "$current_branch" = "$branch_name" ]; then
-                base_dir="$dir"
-                server_worktree="$dir/$SERVER_DIR_NAME"
-                enterprise_worktree="$dir/$ENTERPRISE_DIR_NAME"
-                found=true
-                match_type="branch"
-                break
-            fi
-        fi
-    done
+    # First, try to match by git branch name (or tag, for detached-HEAD worktrees)
+    base_dir=$(find_worktree_base_dir_for_branch "$branch_name") || true
+    if [ -n "$base_dir" ]; then
+        server_worktree="$base_dir/$SERVER_DIR_NAME"
+        enterprise_worktree="$base_dir/$ENTERPRISE_DIR_NAME"
+        found=true
+        match_type="branch"
+    fi
 
     # If not found by branch name, try to match by short name (directory suffix)
     if [ "$found" = false ]; then
@@ -456,9 +500,16 @@ remove_worktree() {
     rm -rf "$base_dir"
     
     print_status "Successfully removed worktrees and directory for branch: $branch_name"
-    
-    # Ask if user wants to delete the branches from both repos (unless force mode)
-    if [ "$force_mode" = false ]; then
+
+    # Ask if user wants to delete the branches from both repos (unless force mode or tag-based)
+    local is_tag=false
+    if (cd "$SERVER_DIR_NAME" 2>/dev/null && git show-ref --verify --quiet "refs/tags/$branch_name"); then
+        is_tag=true
+    fi
+
+    if [ "$is_tag" = true ]; then
+        print_status "Tag-based worktree — skipping branch deletion prompt"
+    elif [ "$force_mode" = false ]; then
         echo ""
         echo -e "${RED}[WARNING]${NC} Do you also want to delete the branch '$branch_name' from both server and enterprise repositories?"
         echo -e "${RED}[WARNING]${NC} This will permanently delete the branch and cannot be undone!"
@@ -494,6 +545,76 @@ remove_worktree() {
     fi
 }
 
+# Function to derive "owner/repo" from a repo directory's origin remote URL
+get_repo_slug() {
+    local repo_dir="$1"
+    local url
+    url=$(cd "$repo_dir" 2>/dev/null && git remote get-url origin 2>/dev/null) || true
+    if [ -z "$url" ]; then
+        return 1
+    fi
+    printf "%s" "$url" | sed -E 's#^(git@|https://|ssh://git@)[^:/]+[:/]##; s#\.git$##'
+}
+
+# Function to resolve a GitHub PR number to its worktree, creating the worktree if needed.
+# Prints the worktree's base directory to stdout on success (all other output goes to stderr).
+switch_worktree() {
+    local pr_number="$1"
+    local parent_dir=$(dirname "$CURRENT_DIR")
+
+    if ! command -v gh >/dev/null 2>&1; then
+        print_error "gh (GitHub CLI) is required for 'switch' but was not found in PATH" >&2
+        exit 1
+    fi
+
+    local branch=""
+    local matched_repo=""
+    local repo_dir
+    for repo_dir in "$SERVER_DIR_NAME" "$ENTERPRISE_DIR_NAME"; do
+        local repo_slug
+        repo_slug=$(get_repo_slug "$repo_dir") || true
+        if [ -z "$repo_slug" ]; then
+            continue
+        fi
+
+        print_status "Looking up PR #$pr_number in $repo_slug..." >&2
+        local looked_up=""
+        if looked_up=$(gh pr view "$pr_number" --repo "$repo_slug" --json headRefName -q .headRefName 2>/dev/null) && [ -n "$looked_up" ]; then
+            branch="$looked_up"
+            matched_repo="$repo_slug"
+            break
+        fi
+    done
+
+    if [ -z "$branch" ]; then
+        print_error "PR #$pr_number not found in $SERVER_DIR_NAME or $ENTERPRISE_DIR_NAME's GitHub repositories" >&2
+        exit 1
+    fi
+    print_status "PR #$pr_number ($matched_repo) is on branch '$branch'" >&2
+
+    local existing_dir
+    existing_dir=$(find_worktree_base_dir_for_branch "$branch") || true
+    if [ -n "$existing_dir" ]; then
+        print_status "Found existing worktree for branch '$branch'" >&2
+        printf "%s" "$existing_dir"
+        exit 0
+    fi
+
+    print_status "No local worktree for branch '$branch' — creating one..." >&2
+    local short_name="pr-$pr_number"
+    local new_base_dir="$parent_dir/$BASENAME-$short_name"
+
+    # Route the create subcommand's own stdout to our stderr so our stdout carries
+    # only the final path (the create flow is interactive — prompts still work fine).
+    if ! "$0" create "$branch" "$short_name" >&2; then
+        print_error "Failed to create worktree for PR #$pr_number (branch: $branch)" >&2
+        exit 1
+    fi
+
+    printf "%s" "$new_base_dir"
+    exit 0
+}
+
 # Get current directory and validate structure
 CURRENT_DIR=$(pwd)
 CURRENT_BASENAME=$(basename "$CURRENT_DIR")
@@ -527,6 +648,10 @@ case "$COMMAND" in
         ;;
     "remove")
         remove_worktree "$BRANCH_NAME" "$FORCE_MODE"
+        exit 0
+        ;;
+    "switch")
+        switch_worktree "$PR_NUMBER"
         exit 0
         ;;
     "create")
@@ -604,7 +729,11 @@ print_status "Checking $SERVER_DIR_NAME repository for branch: $BRANCH_NAME"
 cd "$SERVER_DIR_NAME"
 
 SERVER_BRANCH_EXISTS=false
-if git show-ref --verify --quiet "refs/heads/$BRANCH_NAME"; then
+IS_TAG=false
+if git show-ref --verify --quiet "refs/tags/$BRANCH_NAME"; then
+    print_status "Tag $BRANCH_NAME found in $SERVER_DIR_NAME — will use detached HEAD"
+    IS_TAG=true
+elif git show-ref --verify --quiet "refs/heads/$BRANCH_NAME"; then
     print_status "Branch $BRANCH_NAME exists locally in $SERVER_DIR_NAME"
     SERVER_BRANCH_EXISTS=true
 elif git show-ref --verify --quiet "refs/remotes/origin/$BRANCH_NAME"; then
@@ -616,7 +745,10 @@ fi
 
 # Create server worktree
 print_status "Creating server worktree: $SERVER_WORKTREE_DIR"
-if [ "$SERVER_BRANCH_EXISTS" = true ]; then
+if [ "$IS_TAG" = true ]; then
+    # Tag — detached HEAD at the tagged commit; use full ref to avoid ambiguity with same-named branches
+    git worktree add "$SERVER_WORKTREE_DIR" "refs/tags/$BRANCH_NAME"
+elif [ "$SERVER_BRANCH_EXISTS" = true ]; then
     # Branch exists - check it out
     if git show-ref --verify --quiet "refs/heads/$BRANCH_NAME"; then
         # Branch exists locally
@@ -655,7 +787,9 @@ print_status "Checking $ENTERPRISE_DIR_NAME repository for branch: $BRANCH_NAME"
 cd "$ENTERPRISE_DIR_NAME"
 
 ENTERPRISE_BRANCH_EXISTS=false
-if git show-ref --verify --quiet "refs/heads/$BRANCH_NAME"; then
+if [ "$IS_TAG" = true ]; then
+    print_status "Tag $BRANCH_NAME — will use detached HEAD in $ENTERPRISE_DIR_NAME"
+elif git show-ref --verify --quiet "refs/heads/$BRANCH_NAME"; then
     print_status "Branch $BRANCH_NAME exists locally in $ENTERPRISE_DIR_NAME"
     ENTERPRISE_BRANCH_EXISTS=true
 elif git show-ref --verify --quiet "refs/remotes/origin/$BRANCH_NAME"; then
@@ -667,7 +801,10 @@ fi
 
 # Create enterprise worktree
 print_status "Creating enterprise worktree: $ENTERPRISE_WORKTREE_DIR"
-if [ "$ENTERPRISE_BRANCH_EXISTS" = true ]; then
+if [ "$IS_TAG" = true ]; then
+    # Tag — detached HEAD at the tagged commit; use full ref to avoid ambiguity with same-named branches
+    git worktree add "$ENTERPRISE_WORKTREE_DIR" "refs/tags/$BRANCH_NAME"
+elif [ "$ENTERPRISE_BRANCH_EXISTS" = true ]; then
     # Branch exists - check it out
     if git show-ref --verify --quiet "refs/heads/$BRANCH_NAME"; then
         # Branch exists locally

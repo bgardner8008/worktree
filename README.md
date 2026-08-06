@@ -43,9 +43,10 @@ You can also add any files you need copied over to the `server_files` and `enter
 
 ### Commands
 
-- **create** - Create worktrees for NEW branches only (prevents accidental overwrites)
+- **create** - Create worktrees for NEW branches only (prevents accidental overwrites). `branch-name` may also be a tag, in which case the worktree is checked out detached at that tag.
 - **remove** - Remove worktrees and base directory (with confirmation)
 - **list** - List existing worktree directories
+- **switch** - Resolve a GitHub PR number to its worktree (creating it if it doesn't exist locally yet), printing the base directory. Requires the `gh` CLI. Use the `wts` shell function below to actually `cd` into it.
 
 ### Examples
 
@@ -62,6 +63,10 @@ You can also add any files you need copied over to the `server_files` and `enter
 
 # Remove worktrees without confirmation (for scripts)
 ./worktree remove MM-63556-compliance-export-download --force
+
+# Switch to the worktree for PR #12345 — creates it first if you don't have it checked out yet
+# (requires worktree-completion.bash to be sourced, see Shell Completion Setup below)
+wts 12345
 ```
 
 ### Create Command Workflow
@@ -73,6 +78,9 @@ When you run the create command, the script will:
 3. **Show available branches** - All local and remote branches will be displayed
 4. **Default to master** - The script defaults to `master` branch (press Enter to accept)
 5. **Create new worktrees** - Creates the new branch from your selected base branch
+
+If `branch-name` matches an existing tag instead of a branch, the worktree is checked out
+detached at that tag (no base-branch prompt, no new branch created).
 
 ### Create Command Result
 ```

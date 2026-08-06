@@ -2,6 +2,25 @@
 
 # Working completion for worktree script with subcommands
 
+# Switch to (and create, if needed) the worktree for a GitHub PR number, cd'ing into it.
+# A subprocess can't change its parent shell's directory, so this has to be a function
+# rather than the ./worktree script itself. Run from inside a worktree base directory,
+# same as ./worktree create/remove/list.
+wts() {
+    if [ -z "$1" ]; then
+        echo "Usage: wts <pr-number>" >&2
+        return 1
+    fi
+    if [ ! -x "./worktree" ]; then
+        echo "wts: no ./worktree script in the current directory" >&2
+        return 1
+    fi
+
+    local dir
+    dir=$(./worktree switch "$1") || return 1
+    cd "$dir"
+}
+
 # Get directory names from the main worktree script
 get_server_dir_name() {
     if [ -f "./worktree" ]; then
@@ -78,6 +97,7 @@ if [ -n "$ZSH_VERSION" ]; then
             'create:Create a new worktree from a branch'
             'remove:Remove an existing worktree'
             'list:List existing worktrees'
+            'switch:Switch to the worktree for a GitHub PR number'
         )
 
         if (( CURRENT == 2 )); then
@@ -118,7 +138,7 @@ if [ -n "$BASH_VERSION" ]; then
         
         # Complete first argument
         if [ $COMP_CWORD -eq 1 ]; then
-            local commands="create remove list"
+            local commands="create remove list switch"
             COMPREPLY=($(compgen -W "$commands" -- "$cur"))
         # Complete second argument based on first
         elif [ $COMP_CWORD -eq 2 ]; then
