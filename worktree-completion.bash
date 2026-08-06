@@ -91,6 +91,12 @@ _worktree_existing_branches() {
 
 # Zsh completion using compdef (compsys)
 if [ -n "$ZSH_VERSION" ]; then
+    # compdef only exists once the completion system is initialized; load it
+    # lazily here in case the shell's rc files never called compinit.
+    if ! (( ${+functions[compdef]} )); then
+        autoload -Uz compinit 2>/dev/null && compinit -C 2>/dev/null
+    fi
+
     _worktree_complete() {
         local -a subcmds
         subcmds=(
@@ -125,8 +131,10 @@ if [ -n "$ZSH_VERSION" ]; then
         fi
     }
 
-    compdef _worktree_complete worktree
-    compdef _worktree_complete ./worktree
+    if (( ${+functions[compdef]} )); then
+        compdef _worktree_complete worktree
+        compdef _worktree_complete ./worktree
+    fi
 fi
 
 # Bash completion
