@@ -728,6 +728,13 @@ done
 print_status "Checking $SERVER_DIR_NAME repository for branch: $BRANCH_NAME"
 cd "$SERVER_DIR_NAME"
 
+# Refresh remote-tracking refs first — otherwise a branch/tag pushed after our last
+# fetch looks like it doesn't exist, and we'd silently create a new one off the base
+# branch instead of checking out the real one.
+print_status "Fetching latest refs for $BRANCH_NAME from $SERVER_DIR_NAME's origin..."
+git fetch origin "$BRANCH_NAME" 2>/dev/null || true
+git fetch origin "refs/tags/$BRANCH_NAME:refs/tags/$BRANCH_NAME" 2>/dev/null || true
+
 SERVER_BRANCH_EXISTS=false
 IS_TAG=false
 if git show-ref --verify --quiet "refs/tags/$BRANCH_NAME"; then
@@ -785,6 +792,11 @@ cd "$CURRENT_DIR"
 # Check if branch exists in enterprise repo
 print_status "Checking $ENTERPRISE_DIR_NAME repository for branch: $BRANCH_NAME"
 cd "$ENTERPRISE_DIR_NAME"
+
+# Refresh remote-tracking refs first — see the same fetch above for $SERVER_DIR_NAME.
+print_status "Fetching latest refs for $BRANCH_NAME from $ENTERPRISE_DIR_NAME's origin..."
+git fetch origin "$BRANCH_NAME" 2>/dev/null || true
+git fetch origin "refs/tags/$BRANCH_NAME:refs/tags/$BRANCH_NAME" 2>/dev/null || true
 
 ENTERPRISE_BRANCH_EXISTS=false
 if [ "$IS_TAG" = true ]; then
