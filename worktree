@@ -758,7 +758,8 @@ if [ "$IS_TAG" = true ]; then
 elif [ "$SERVER_BRANCH_EXISTS" = true ]; then
     # Branch exists - check it out
     if git show-ref --verify --quiet "refs/heads/$BRANCH_NAME"; then
-        # Branch exists locally
+        # Branch exists locally — fast-forward to remote before adding worktree
+        git branch -f "$BRANCH_NAME" "origin/$BRANCH_NAME" 2>/dev/null || true
         git worktree add "$SERVER_WORKTREE_DIR" "$BRANCH_NAME"
     elif git show-ref --verify --quiet "refs/remotes/origin/$BRANCH_NAME"; then
         # Branch exists on remote - track it
@@ -819,7 +820,8 @@ if [ "$IS_TAG" = true ]; then
 elif [ "$ENTERPRISE_BRANCH_EXISTS" = true ]; then
     # Branch exists - check it out
     if git show-ref --verify --quiet "refs/heads/$BRANCH_NAME"; then
-        # Branch exists locally
+        # Branch exists locally — fast-forward to remote before adding worktree
+        git branch -f "$BRANCH_NAME" "origin/$BRANCH_NAME" 2>/dev/null || true
         git worktree add "$ENTERPRISE_WORKTREE_DIR" "$BRANCH_NAME"
     elif git show-ref --verify --quiet "refs/remotes/origin/$BRANCH_NAME"; then
         # Branch exists on remote - track it
@@ -931,3 +933,6 @@ print_status "Access metrics at:    http://localhost:$METRICS_PORT/metrics"
 echo ""
 print_status "To remove these worktrees later, use:"
 echo "  ./worktree remove $BRANCH_NAME"
+echo ""
+print_status "To change directory, execute:"
+echo "cd $NEW_BASE_DIR"
