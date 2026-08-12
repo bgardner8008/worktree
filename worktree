@@ -592,11 +592,24 @@ switch_worktree() {
     fi
     print_status "PR #$pr_number ($matched_repo) is on branch '$branch'" >&2
 
+    # Prefer an existing worktree created for this exact PR number.
+    local pr_dir="$parent_dir/$BASENAME-pr-$pr_number"
+    if [ -d "$pr_dir/$SERVER_DIR_NAME" ]; then
+        print_status "Found existing worktree for PR #$pr_number" >&2
+        echo "" >&2
+        echo "cd $pr_dir" >&2
+        printf "%s\n" "$pr_dir"
+        exit 0
+    fi
+
+    # Fall back to a branch-name search (handles manually created worktrees).
     local existing_dir
     existing_dir=$(find_worktree_base_dir_for_branch "$branch") || true
     if [ -n "$existing_dir" ]; then
-        print_status "Found existing worktree for branch '$branch'" >&2
-        printf "%s" "$existing_dir"
+        print_warning "No worktree named 'pr-$pr_number' found; using existing worktree for branch '$branch' (may belong to a different PR on the same branch)." >&2
+        echo "" >&2
+        echo "cd $existing_dir" >&2
+        printf "%s\n" "$existing_dir"
         exit 0
     fi
 
@@ -611,7 +624,7 @@ switch_worktree() {
         exit 1
     fi
 
-    printf "%s" "$new_base_dir"
+    printf "%s\n" "$new_base_dir"
     exit 0
 }
 
