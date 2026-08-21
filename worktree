@@ -232,14 +232,15 @@ usage() {
     echo "Usage: $0 <command> [arguments]"
     echo ""
     echo "Commands:"
-    echo "  create <branch-name> <short-name>  Create worktrees for branch with short directory name"
-    echo "                                      (branch-name may also be a tag; checks out detached)"
+    echo "  create <branch-name> [short-name]  Create worktrees for branch with short directory name"
+    echo "                                      (short-name defaults to branch-name; may also be a tag)"
     echo "  remove <branch-name> [--force]     Remove worktrees and worktree base directory"
     echo "  list                               List existing worktree directories"
     echo "  switch <pr-number>                 Print path to the worktree for a GitHub PR (creating it if needed)"
     echo ""
     echo "Examples:"
-    echo "  $0 create MM-63556-compliance-export-download compliance-export"
+    echo "  $0 create MM-63556-compliance-export-download compliance-export  # explicit short name"
+    echo "  $0 create MM-63556-compliance-export-download                   # short name defaults to branch name"
     echo "  $0 remove MM-63556-compliance-export-download"
     echo "  $0 remove MM-63556-compliance-export-download --force"
     echo "  $0 list"
@@ -286,14 +287,15 @@ SHORT_NAME=""
 PR_NUMBER=""
 
 if [ "$COMMAND" = "create" ]; then
-    # Create command needs: create <branch-name> <short-name>
-    if [ $# -ne 3 ]; then
-        print_error "Create command requires both branch-name and short-name"
-        print_error "Usage: $0 create <branch-name> <short-name>"
+    # Create command: create <branch-name> [short-name]
+    if [ $# -lt 2 ] || [ $# -gt 3 ]; then
+        print_error "Create command requires a branch-name and an optional short-name"
+        print_error "Usage: $0 create <branch-name> [short-name]"
         usage
     fi
     BRANCH_NAME="$2"
-    SHORT_NAME="$3"
+    # Default short name to branch name with slashes replaced by hyphens
+    SHORT_NAME="${3:-${BRANCH_NAME//\//-}}"
 elif [ "$COMMAND" = "remove" ]; then
     # Remove command: remove <branch-name> [--force]
     if [ $# -eq 3 ] && [ "$3" = "--force" ]; then
