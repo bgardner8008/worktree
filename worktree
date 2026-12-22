@@ -13,14 +13,14 @@ set -e
 #
 # Configuration - change these if your directories have different names
 
-SERVER_DIR_NAME="mattermost"
+SERVER_DIR_NAME="server"
 ENTERPRISE_DIR_NAME="enterprise"
 
 # List of additional files to copy to server worktree
 server_files=(
     "config/config.json:config/config.json"
     "docker-compose.override.yaml:docker-compose.override.yaml"
-    "mattermost/config.override.mk:mattermost/config.override.mk"
+    "server/config.override.mk:server/config.override.mk"
     # Add more files here in format "source:destination"
     # "sub-dir/other-file.txt:sub-dir/other-file.txt"
 )
@@ -773,6 +773,13 @@ for item in * .*; do
     if [ "$item" = "." ] || [ "$item" = ".." ] || [ "$item" = "$SERVER_DIR_NAME" ] || [ "$item" = "$ENTERPRISE_DIR_NAME" ]; then
         continue
     fi
+
+    # Skip sibling worktree directories (e.g. server.my-feature, enterprise.my-feature)
+    case "$item" in
+        "$SERVER_DIR_NAME".*|"$ENTERPRISE_DIR_NAME".*)
+            continue
+            ;;
+    esac
     
     # Skip if item doesn't exist (handles glob expansion issues)
     if [ ! -e "$item" ]; then
@@ -780,7 +787,7 @@ for item in * .*; do
     fi
     
     print_status "Copying: $item"
-    cp -r "$item" "$NEW_BASE_DIR/"
+    cp -R -P "$item" "$NEW_BASE_DIR/"
 done
 
 # Check if branch exists in mattermost repo
